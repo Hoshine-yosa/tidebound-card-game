@@ -1,0 +1,660 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TIDEBOUND — a roguelike card duel</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: Georgia, 'Times New Roman', serif;
+    background: radial-gradient(1200px 700px at 50% -10%, #16405e 0%, #0a2236 55%, #051525 100%);
+    color: #f3e9d2; min-height: 100vh; overflow-x: hidden;
+  }
+  #app { max-width: 1280px; margin: 0 auto; padding: 14px 18px 20px; }
+  .hidden { display: none !important; }
+  h1.logo {
+    font-size: 64px; letter-spacing: 10px; text-align: center; color: #ffd98a;
+    text-shadow: 0 0 26px rgba(255,190,80,.45), 0 3px 0 #7a4d12;
+  }
+  .tagline { text-align: center; font-size: 19px; color: #bcd7ea; margin: 10px 0 4px; font-style: italic; }
+  .rules {
+    max-width: 760px; margin: 18px auto; background: rgba(8,32,52,.82);
+    border: 1px solid #2e5a7d; border-radius: 14px; padding: 18px 24px;
+    font-size: 16.5px; line-height: 1.55;
+  }
+  .rules b { color: #ffd98a; }
+  .bigbtn {
+    display: block; margin: 16px auto; padding: 14px 46px; font-size: 22px; cursor: pointer;
+    font-family: inherit; letter-spacing: 2px; color: #2a1a05; font-weight: bold;
+    background: linear-gradient(180deg, #ffe3a1, #f2b64f); border: 2px solid #8a5a16;
+    border-radius: 12px; box-shadow: 0 4px 18px rgba(242,182,79,.4);
+  }
+  .bigbtn:hover { filter: brightness(1.08); }
+  /* ---- battle layout ---- */
+  #topbar {
+    display: flex; justify-content: space-between; align-items: center;
+    font-size: 17px; padding: 4px 2px 10px;
+  }
+  #topbar .battle-name { color: #ffd98a; font-size: 20px; letter-spacing: 1px; }
+  .hero {
+    display: flex; align-items: center; gap: 14px;
+    background: rgba(8,32,52,.85); border: 1px solid #2e5a7d; border-radius: 12px;
+    padding: 8px 16px; margin: 6px 0;
+  }
+  .hero .face { font-size: 40px; line-height: 1; }
+  .hero .name { font-size: 20px; font-weight: bold; min-width: 190px; }
+  .hpbar { flex: 1; height: 20px; background: #122c42; border: 1px solid #3a6a90; border-radius: 10px; overflow: hidden; position: relative; }
+  .hpfill { height: 100%; background: linear-gradient(90deg, #e2574c, #f2994a); transition: width .45s ease; }
+  .hpfill.ally { background: linear-gradient(90deg, #3fae6a, #9be15d); }
+  .hptext { position: absolute; inset: 0; text-align: center; font-size: 14px; font-weight: bold; color: #fff; text-shadow: 0 1px 2px #000; line-height: 20px; }
+  .stat { font-size: 17px; min-width: 118px; text-align: right; }
+  .stat b { color: #ffd98a; font-size: 20px; }
+  #lanes { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 14px; margin: 10px 0; }
+  .lane {
+    background: linear-gradient(180deg, rgba(18,58,88,.9), rgba(8,32,52,.9));
+    border: 2px solid #2e5a7d; border-radius: 14px; padding: 10px; min-height: 238px;
+    cursor: pointer; position: relative;
+  }
+  .lane.targetable { border-color: #ffd98a; box-shadow: 0 0 16px rgba(255,217,138,.55); }
+  .lane h3 { text-align: center; font-size: 15px; letter-spacing: 3px; color: #9fc6e2; margin-bottom: 8px; }
+  .slot {
+    min-height: 86px; border: 1px dashed rgba(159,198,226,.4); border-radius: 10px;
+    display: flex; align-items: center; justify-content: center; margin-bottom: 8px;
+    color: rgba(188,215,234,.5); font-size: 14px; font-style: italic; text-align: center; padding: 4px;
+  }
+  .unit {
+    width: 100%; border-radius: 10px; padding: 7px 10px; text-align: center; color: #fff;
+    animation: pop .3s ease;
+  }
+  .unit.foe { background: linear-gradient(180deg, #6d2b3f, #471b2c); border: 1px solid #c05a7a; }
+  .unit.ally { background: linear-gradient(180deg, #1d5c46, #123c2e); border: 1px solid #4fc08d; }
+  .unit .uface { font-size: 30px; line-height: 1.1; }
+  .unit .uname { font-weight: bold; font-size: 16px; }
+  .unit .ustats { font-size: 16px; }
+  .unit .ustats b { color: #ffd98a; }
+  @keyframes pop { from { transform: scale(.7); opacity: 0; } to { transform: scale(1); opacity: 1; } }
+  .flash { animation: flash .5s ease; }
+  @keyframes flash { 0% { filter: brightness(2.2); } 100% { filter: brightness(1); } }
+  /* ---- hand ---- */
+  #handwrap { margin-top: 8px; }
+  #hand { display: flex; gap: 12px; justify-content: center; flex-wrap: wrap; min-height: 196px; }
+  .card {
+    width: 158px; min-height: 196px; border-radius: 14px; padding: 10px 11px; cursor: pointer;
+    position: relative; color: #221607; transition: transform .15s ease, box-shadow .15s ease;
+    border: 2px solid rgba(0,0,0,.35); user-select: none;
+  }
+  .card:hover { transform: translateY(-8px); }
+  .card.selected { transform: translateY(-16px); box-shadow: 0 0 0 3px #ffd98a, 0 12px 24px rgba(0,0,0,.5); }
+  .card.unaffordable { filter: grayscale(.75) brightness(.75); cursor: not-allowed; }
+  .card.attack { background: linear-gradient(180deg, #ffd9a8, #f2994a); }
+  .card.defense { background: linear-gradient(180deg, #cfe8ff, #7fb2dd); }
+  .card.tide { background: linear-gradient(180deg, #c8f4e8, #5fc9ae); }
+  .card.lamp { background: linear-gradient(180deg, #fff3b0, #ffd166); }
+  .card .cost {
+    position: absolute; top: -10px; left: -10px; width: 38px; height: 38px; border-radius: 50%;
+    background: radial-gradient(circle at 35% 30%, #bfe9ff, #1d7fb8); color: #fff;
+    font-size: 21px; font-weight: bold; display: flex; align-items: center; justify-content: center;
+    border: 2px solid #0d4d73; text-shadow: 0 1px 2px #000;
+  }
+  .card .cface { font-size: 42px; text-align: center; line-height: 1.15; }
+  .card .cname { font-weight: bold; font-size: 16.5px; text-align: center; min-height: 40px; }
+  .card .ctype { text-align: center; font-size: 12.5px; letter-spacing: 2px; text-transform: uppercase; opacity: .75; }
+  .card .ctext { font-size: 14px; line-height: 1.35; text-align: center; margin-top: 5px; }
+  .card .resonate {
+    margin-top: 6px; text-align: center; font-size: 13px; font-weight: bold; color: #7a2d8b;
+  }
+  #controls { display: flex; gap: 14px; align-items: center; justify-content: center; margin-top: 12px; flex-wrap: wrap; }
+  #energy { font-size: 21px; }
+  #energy b { color: #7fe3ff; font-size: 26px; }
+  .btn {
+    padding: 11px 30px; font-size: 18px; font-family: inherit; font-weight: bold; cursor: pointer;
+    border-radius: 10px; border: 2px solid #8a5a16; color: #2a1a05;
+    background: linear-gradient(180deg, #ffe3a1, #f2b64f);
+  }
+  .btn:disabled { filter: grayscale(.8); cursor: not-allowed; }
+  .btn.ghost { background: rgba(8,32,52,.85); color: #bcd7ea; border-color: #2e5a7d; }
+  #hint { text-align: center; font-size: 16px; color: #ffd98a; min-height: 24px; margin-top: 8px; }
+  #log {
+    margin-top: 10px; background: rgba(4,18,30,.85); border: 1px solid #234a66; border-radius: 10px;
+    padding: 8px 14px; font-size: 14.5px; line-height: 1.5; height: 92px; overflow-y: auto; color: #cfe3f2;
+  }
+  #log .good { color: #9be15d; } #log .bad { color: #ff9a8a; } #log .gold { color: #ffd98a; font-weight: bold; }
+  /* ---- reward / end ---- */
+  .center-screen { text-align: center; padding-top: 30px; }
+  .center-screen h2 { font-size: 46px; color: #ffd98a; letter-spacing: 4px; }
+  .center-screen p { font-size: 19px; color: #bcd7ea; margin: 12px auto; max-width: 640px; line-height: 1.5; }
+  #reward-cards { display: flex; gap: 18px; justify-content: center; margin: 22px 0; flex-wrap: wrap; }
+  #reward-cards .card { width: 190px; min-height: 240px; }
+  .kbd { background: #12314c; border: 1px solid #3a6a90; border-bottom-width: 3px; border-radius: 5px; padding: 0 7px; font-family: monospace; }
+  footer { text-align: center; color: #6f93ad; font-size: 13.5px; margin-top: 16px; }
+</style>
+</head>
+<body>
+<div id="app">
+  <!-- TITLE -->
+  <section id="screen-title">
+    <div style="text-align:center;font-size:74px;margin-top:26px">🗼🌊</div>
+    <h1 class="logo">TIDEBOUND</h1>
+    <p class="tagline">You are the lighthouse keeper. The Fog Tide is coming for the light —<br>hold five battles with nothing but your deck.</p>
+    <div class="rules">
+      <b>How to play.</b> Each turn you gain <b>3 tide energy</b> (unspent energy banks up to 5).
+      Click a card, then click one of the <b>three tide lanes</b> to place it there — your units
+      strike the enemy opposite them, and an empty lane lets damage through to the hero.
+      <b>Resonance:</b> the 2nd card of the same type you play in one turn is <b>50% stronger</b>,
+      the 3rd is <b>twice as strong</b> — chain Attack, Defense, Tide and Lamp cards!
+      Win a battle, draft 1 of 3 new cards, and face the <b>Heart of the Fog</b> in battle five.
+      Keys: <span class="kbd">1</span>–<span class="kbd">5</span> pick a card,
+      <span class="kbd">Q</span>/<span class="kbd">W</span>/<span class="kbd">E</span> pick a lane,
+      <span class="kbd">Space</span> end turn.
+    </div>
+    <button class="bigbtn" id="btn-start">▶ &nbsp;Light the Lamp</button>
+    <footer>An original card game · no downloads, no network · seed <span id="seed-label"></span></footer>
+  </section>
+
+  <!-- BATTLE -->
+  <section id="screen-battle" class="hidden">
+    <div id="topbar">
+      <span class="battle-name" id="battle-name">Battle 1 of 5</span>
+      <span id="deck-info"></span>
+      <button class="btn ghost" id="btn-sound" style="padding:5px 14px;font-size:14px">🔊 Sound on</button>
+    </div>
+    <div class="hero" id="enemy-hero"></div>
+    <div id="lanes"></div>
+    <div class="hero" id="player-hero"></div>
+    <div id="handwrap"><div id="hand"></div></div>
+    <div id="hint"></div>
+    <div id="controls">
+      <span id="energy"></span>
+      <button class="btn" id="btn-end">End Turn ⏭</button>
+      <button class="btn ghost" id="btn-restart">↺ Restart Run</button>
+    </div>
+    <div id="log"></div>
+  </section>
+
+  <!-- REWARD -->
+  <section id="screen-reward" class="hidden center-screen">
+    <div style="font-size:64px">🏆</div>
+    <h2 id="reward-title">Battle Won!</h2>
+    <p id="reward-text">The fog pulls back. Choose one card to add to your deck — and you recover 6 health.</p>
+    <div id="reward-cards"></div>
+    <button class="btn ghost" id="btn-skip">Skip (heal +4 instead)</button>
+  </section>
+
+  <!-- END -->
+  <section id="screen-end" class="hidden center-screen">
+    <div style="font-size:84px" id="end-face">🌅</div>
+    <h2 id="end-title">The Light Holds!</h2>
+    <p id="end-text"></p>
+    <button class="bigbtn" id="btn-again">↺ &nbsp;Play Again</button>
+  </section>
+</div>
+<script>
+'use strict';
+/* ================= TIDEBOUND =================
+   Original roguelike card duel: three tide lanes, resonance chains,
+   five battles, draft-a-card rewards, one boss. Pure DOM + WebAudio. */
+
+// ---------- seeded RNG (mulberry32) ----------
+const params = new URLSearchParams(location.search);
+let seed = parseInt(params.get('seed') || '20261217', 10) || 20261217;
+let rngState = seed >>> 0;
+function rand() {
+  rngState |= 0; rngState = (rngState + 0x6D2B79F5) | 0;
+  let t = Math.imul(rngState ^ (rngState >>> 15), 1 | rngState);
+  t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+  return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+}
+function shuffle(a) {
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = Math.floor(rand() * (i + 1));
+    [a[i], a[j]] = [a[j], a[i]];
+  }
+  return a;
+}
+const pick = a => a[Math.floor(rand() * a.length)];
+document.getElementById('seed-label').textContent = seed;
+
+// ---------- sound (tiny WebAudio blips, no files) ----------
+let soundOn = true, audioCtx = null;
+function beep(freq, dur, type) {
+  if (!soundOn) return;
+  try {
+    audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+    const o = audioCtx.createOscillator(), g = audioCtx.createGain();
+    o.type = type || 'sine'; o.frequency.value = freq;
+    g.gain.setValueAtTime(0.12, audioCtx.currentTime);
+    g.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + dur);
+    o.connect(g).connect(audioCtx.destination);
+    o.start(); o.stop(audioCtx.currentTime + dur);
+  } catch (e) { /* audio is decoration only */ }
+}
+const sfx = {
+  play: () => beep(520, 0.12, 'triangle'),
+  hit: () => beep(160, 0.18, 'sawtooth'),
+  hurt: () => beep(110, 0.25, 'sawtooth'),
+  resonate: () => { beep(660, 0.14, 'sine'); setTimeout(() => beep(990, 0.2, 'sine'), 90); },
+  win: () => [523, 659, 784, 1046].forEach((f, i) => setTimeout(() => beep(f, 0.3, 'triangle'), i * 140)),
+  lose: () => [392, 330, 262, 196].forEach((f, i) => setTimeout(() => beep(f, 0.35, 'triangle'), i * 170)),
+};
+
+// ---------- card pool ----------
+const TYPES = { attack: '⚔ Attack', defense: '🛡 Defense', tide: '🌊 Tide', lamp: '🪔 Lamp' };
+// unit: [attack, health]; dmg: direct lane damage; block; energy; draw; heal; lamp = per-turn effect
+const CARDS = {
+  gull:      { name: 'Storm Gull',        face: '🕊️', type: 'attack',  cost: 1, unit: [3, 2], text: 'Unit 3⚔ / 2❤ in a lane.' },
+  crab:      { name: 'Lantern Crab',      face: '🦀', type: 'defense', cost: 1, unit: [1, 5], text: 'Unit 1⚔ / 5❤ in a lane.' },
+  harpoon:   { name: 'Harpoon Throw',     face: '🔱', type: 'attack',  cost: 2, dmg: 5,      text: 'Deal 5 damage in a lane.' },
+  wave:      { name: 'Rising Wave',       face: '🌊', type: 'tide',    cost: 0, energy: 1,   text: 'Gain 1 tide energy.' },
+  seawall:   { name: 'Seawall',           face: '🧱', type: 'defense', cost: 2, block: 7,    text: 'Gain 7 block.' },
+  oil:       { name: 'Lamp Oil',          face: '🪔', type: 'lamp',    cost: 1, draw: 2,     text: 'Draw 2 cards.' },
+  keeper:    { name: 'Assistant Keeper',  face: '🧑‍✈️', type: 'lamp',  cost: 2, unit: [2, 4], text: 'Unit 2⚔ / 4❤. Heals you 1 each turn.', aura: 'heal1' },
+  seal:      { name: 'Harbor Seal',       face: '🦭', type: 'tide',    cost: 2, unit: [2, 5], text: 'Unit 2⚔ / 5❤. +1 energy when played.', energy: 1 },
+  cannon:    { name: 'Fog Cannon',        face: '💣', type: 'attack',  cost: 3, unit: [5, 4], text: 'Unit 5⚔ / 4❤ in a lane.' },
+  beacon:    { name: 'Great Beacon',      face: '🔆', type: 'lamp',    cost: 3, lampDmg: 2,  text: 'Every turn: 2 damage to all enemy lanes.' },
+  tidepool:  { name: 'Tide Pool',         face: '🐚', type: 'tide',    cost: 1, heal: 4, draw: 1, text: 'Heal 4. Draw 1 card.' },
+  bulwark:   { name: 'Breakwater',        face: '⚓', type: 'defense', cost: 3, unit: [0, 9], text: 'Unit 0⚔ / 9❤. A living wall.' },
+  flare:     { name: 'Signal Flare',      face: '🎆', type: 'attack',  cost: 1, dmg: 3, draw: 1, text: 'Deal 3 damage in a lane. Draw 1.' },
+  current:   { name: 'Swift Current',     face: '🌀', type: 'tide',    cost: 2, energy: 2, draw: 1, text: 'Gain 2 energy. Draw 1 card.' },
+  mirror:    { name: 'Mirror Lens',       face: '🪞', type: 'lamp',    cost: 2, block: 4, draw: 1, text: 'Gain 4 block. Draw 1 card.' },
+  whale:     { name: 'Old Whale',         face: '🐋', type: 'tide',    cost: 3, unit: [4, 8], text: 'Unit 4⚔ / 8❤ in a lane.' },
+  storm:     { name: 'Storm Lantern',     face: '⛈️', type: 'lamp',    cost: 3, dmgAll: 3,   text: 'Deal 3 damage to every enemy lane.' },
+  ration:    { name: 'Keeper’s Rations',  face: '🍞', type: 'defense', cost: 1, heal: 5,    text: 'Heal 5 health.' },
+};
+const STARTER_DECK = ['gull','gull','crab','crab','harpoon','wave','wave','seawall','oil','keeper',
+                      'seal','flare','tidepool','ration','gull','crab','harpoon','seawall'];
+const REWARD_POOL = Object.keys(CARDS);
+
+// ---------- enemies: 5 battles, last is the boss ----------
+const FOES = [
+  { name: 'Mist Wraith',        face: '👻', hp: 22, units: [['Fog Imp','🌫️',2,4],['Fog Imp','🌫️',2,4]], intent: [3,5] },
+  { name: 'Drowned Captain',    face: '☠️', hp: 28, units: [['Skeleton Sailor','💀',3,5],['Fog Imp','🌫️',2,4]], intent: [4,6] },
+  { name: 'The Kelp Widow',     face: '🧜‍♀️', hp: 34, units: [['Kelp Brute','🌿',4,7],['Drowned Thrall','🧟',3,5]], intent: [5,7] },
+  { name: 'Storm Herald',       face: '🌩️', hp: 40, units: [['Thunder Eel','⚡',4,6],['Kelp Brute','🌿',4,7],['Fog Imp','🌫️',2,4]], intent: [6,8] },
+  { name: 'HEART OF THE FOG',   face: '🖤', hp: 52, boss: true,
+    units: [['Fog Knight','♟️',5,8],['Thunder Eel','⚡',4,6]], intent: [7,10] },
+];
+const LANE_NAMES = ['WEST LANE', 'CENTER LANE', 'EAST LANE'];
+
+// ---------- game state ----------
+let G = null;
+function newRun() {
+  rngState = seed >>> 0;
+  G = {
+    battle: 0, playerHp: 30, playerMax: 30, deck: STARTER_DECK.slice(),
+    wins: 0, turns: 0, cardsPlayed: 0, resonances: 0,
+  };
+  startBattle();
+}
+function startBattle() {
+  const foe = FOES[G.battle];
+  G.enemy = { name: foe.name, face: foe.face, hp: foe.hp, max: foe.hp, boss: !!foe.boss, phase: 1 };
+  G.foeUnits = [null, null, null];
+  foe.units.forEach((u, i) => {
+    const lane = foe.units.length === 3 ? i : (i === 0 ? 0 : 2);
+    G.foeUnits[lane] = { name: u[0], face: u[1], atk: u[2], hp: u[3], max: u[3] };
+  });
+  G.myUnits = [null, null, null];
+  G.drawPile = shuffle(G.deck.slice());
+  G.hand = []; G.discard = [];
+  G.energy = 3; G.block = 0; G.beacon = 0;
+  G.playedThisTurn = {}; G.selected = -1; G.busy = false; G.over = false;
+  G.intent = rollIntent();
+  drawCards(5);
+  show('battle');
+  log(`<span class="gold">⚔ Battle ${G.battle + 1} of 5 — ${foe.name} approaches through the fog!</span>`);
+  render();
+}
+function rollIntent() {
+  const [lo, hi] = FOES[G.battle].intent;
+  return lo + Math.floor(rand() * (hi - lo + 1));
+}
+function drawCards(n) {
+  for (let i = 0; i < n; i++) {
+    if (G.hand.length >= 8) return;
+    if (!G.drawPile.length) {
+      if (!G.discard.length) return;
+      G.drawPile = shuffle(G.discard); G.discard = [];
+      log('🌊 The discard pile washes back into your deck.');
+    }
+    G.hand.push(G.drawPile.pop());
+  }
+}
+// ---------- resonance: 2nd same-type card +50%, 3rd+ double ----------
+function resonanceMult(type) {
+  const n = G.playedThisTurn[type] || 0;
+  return n === 0 ? 1 : n === 1 ? 1.5 : 2;
+}
+const scale = (v, m) => Math.round(v * m);
+
+function needsLane(card) { return !!(card.unit || card.dmg); }
+
+function playCard(handIdx, lane) {
+  if (G.busy || G.over) return;
+  const id = G.hand[handIdx], card = CARDS[id];
+  if (!card || card.cost > G.energy) { log('🌊 Not enough tide energy for that card.'); return; }
+  if (needsLane(card) && (lane === undefined || lane === null)) {
+    G.selected = handIdx; render(); return;
+  }
+  if (card.unit && G.myUnits[lane]) { log('⚠ That lane already holds one of your units — pick an empty lane.'); return; }
+  const mult = resonanceMult(card.type);
+  G.energy -= card.cost;
+  G.hand.splice(handIdx, 1);
+  G.discard.push(id);
+  G.selected = -1;
+  G.playedThisTurn[card.type] = (G.playedThisTurn[card.type] || 0) + 1;
+  G.cardsPlayed++;
+  if (mult > 1) {
+    G.resonances++;
+    log(`<span class="gold">✨ RESONANCE! ${card.name} resonates ×${mult} — same-type chain!</span>`);
+    sfx.resonate();
+  } else {
+    log(`You play <b>${card.face} ${card.name}</b>.`);
+    sfx.play();
+  }
+  if (card.unit) {
+    const atk = scale(card.unit[0], mult), hp = scale(card.unit[1], mult);
+    G.myUnits[lane] = { name: card.name, face: card.face, atk, hp, max: hp, aura: card.aura || null };
+    log(`&nbsp;&nbsp;${card.face} takes the ${LANE_NAMES[lane].toLowerCase()} as ${atk}⚔ / ${hp}❤.`);
+  }
+  if (card.dmg) damageLane(lane, scale(card.dmg, mult), card.name);
+  if (card.dmgAll) for (let l = 0; l < 3; l++) damageLane(l, scale(card.dmgAll, mult), card.name, true);
+  if (card.block) { G.block += scale(card.block, mult); log(`&nbsp;&nbsp;🛡 +${scale(card.block, mult)} block (now ${G.block}).`); }
+  if (card.energy) { G.energy = Math.min(9, G.energy + scale(card.energy, mult)); log(`&nbsp;&nbsp;🌊 +${scale(card.energy, mult)} energy.`); }
+  if (card.heal) healPlayer(scale(card.heal, mult));
+  if (card.lampDmg) { G.beacon += scale(card.lampDmg, mult); log(`&nbsp;&nbsp;🔆 The beacon now burns every lane for ${G.beacon} each turn.`); }
+  if (card.draw) drawCards(scale(card.draw, mult));
+  checkBattleEnd();
+  render();
+}
+
+function damageLane(lane, amount, source, quiet) {
+  const foe = G.foeUnits[lane];
+  if (foe) {
+    foe.hp -= amount;
+    log(`&nbsp;&nbsp;💥 ${source} hits ${foe.face} ${foe.name} for <b>${amount}</b> (${Math.max(0, foe.hp)}/${foe.max}❤).`);
+    if (foe.hp <= 0) { log(`&nbsp;&nbsp;<span class="good">☀ ${foe.name} dissolves into mist!</span>`); G.foeUnits[lane] = null; }
+  } else {
+    G.enemy.hp -= amount;
+    log(`&nbsp;&nbsp;💥 ${source} strikes ${G.enemy.face} ${G.enemy.name} directly for <b>${amount}</b> (${Math.max(0, G.enemy.hp)}/${G.enemy.max}❤)!`);
+    sfx.hit();
+  }
+  if (!quiet) checkBossPhase();
+}
+function healPlayer(n) {
+  const before = G.playerHp;
+  G.playerHp = Math.min(G.playerMax, G.playerHp + n);
+  if (G.playerHp > before) log(`&nbsp;&nbsp;💚 You recover ${G.playerHp - before} health (${G.playerHp}/${G.playerMax}).`);
+}
+function hurtPlayer(n, source) {
+  const blocked = Math.min(G.block, n);
+  G.block -= blocked;
+  const through = n - blocked;
+  G.playerHp -= through;
+  log(`<span class="bad">🌫 ${source} hits you for ${n}${blocked ? ` (${blocked} blocked)` : ''} — ${Math.max(0, G.playerHp)}/${G.playerMax}❤ left.</span>`);
+  if (through > 0) sfx.hurt();
+}
+function checkBossPhase() {
+  if (G.enemy.boss && G.enemy.phase === 1 && G.enemy.hp <= G.enemy.max / 2 && G.enemy.hp > 0) {
+    G.enemy.phase = 2;
+    log('<span class="bad">🖤 The HEART OF THE FOG cracks open — phase two! It summons two Fog Knights and strikes harder!</span>');
+    for (let l = 0; l < 3; l++) if (!G.foeUnits[l]) G.foeUnits[l] = { name: 'Fog Knight', face: '♟️', atk: 5, hp: 8, max: 8 };
+    G.intent += 3;
+  }
+}
+
+function endTurn() {
+  if (G.busy || G.over) return;
+  G.busy = true; G.selected = -1; G.turns++;
+  // beacon + keeper auras tick at end of your turn
+  if (G.beacon > 0) {
+    log(`🔆 The beacon sears the fog for ${G.beacon} in every lane.`);
+    for (let l = 0; l < 3; l++) damageLane(l, G.beacon, 'Great Beacon', true);
+    checkBossPhase();
+  }
+  G.myUnits.forEach(u => { if (u && u.aura === 'heal1') healPlayer(1); });
+  if (checkBattleEnd()) { render(); return; }
+  // your units attack across their lanes
+  for (let l = 0; l < 3; l++) {
+    const u = G.myUnits[l];
+    if (u && u.atk > 0) damageLane(l, u.atk, `${u.face} ${u.name}`, true);
+  }
+  checkBossPhase();
+  if (checkBattleEnd()) { render(); return; }
+  render();
+  setTimeout(enemyTurn, 650);
+}
+
+function enemyTurn() {
+  // enemy units attack across their lanes
+  for (let l = 0; l < 3; l++) {
+    const foe = G.foeUnits[l];
+    if (!foe || foe.atk <= 0) continue;
+    const mine = G.myUnits[l];
+    if (mine) {
+      mine.hp -= foe.atk;
+      log(`🌫 ${foe.face} ${foe.name} hits ${mine.face} ${mine.name} for ${foe.atk} (${Math.max(0, mine.hp)}/${mine.max}❤).`);
+      if (mine.hp <= 0) { log(`<span class="bad">💔 ${mine.name} is swept away!</span>`); G.myUnits[l] = null; }
+    } else {
+      hurtPlayer(foe.atk, `${foe.face} ${foe.name} (open ${LANE_NAMES[l].toLowerCase()})`);
+    }
+  }
+  // the hero itself strikes with its telegraphed intent
+  if (G.playerHp > 0) hurtPlayer(G.intent, `${G.enemy.face} ${G.enemy.name}`);
+  // boss / hero summons a fresh imp into an empty lane every other turn
+  if (G.turns % 2 === 0) {
+    const empty = [0, 1, 2].filter(l => !G.foeUnits[l]);
+    if (empty.length && rand() < 0.75) {
+      const lane = pick(empty);
+      const imp = G.enemy.boss
+        ? { name: 'Fog Knight', face: '♟️', atk: 4, hp: 7, max: 7 }
+        : { name: 'Fog Imp', face: '🌫️', atk: 2, hp: 4, max: 4 };
+      G.foeUnits[lane] = imp;
+      log(`🌫 ${G.enemy.name} calls a ${imp.face} ${imp.name} into the ${LANE_NAMES[lane].toLowerCase()}!`);
+    }
+  }
+  if (checkBattleEnd()) { render(); return; }
+  // new turn: bank leftover energy (cap 5), gain 3, draw up to 5
+  G.energy = Math.min(5, G.energy) + 3;
+  G.block = 0;
+  G.playedThisTurn = {};
+  G.intent = rollIntent() + (G.enemy.boss && G.enemy.phase === 2 ? 3 : 0);
+  drawCards(Math.max(0, 5 - G.hand.length));
+  G.busy = false;
+  log(`<span class="gold">— Your turn. Energy ${G.energy}, ${G.enemy.name} intends to strike for ${G.intent}. —</span>`);
+  render();
+}
+
+function checkBattleEnd() {
+  if (G.over) return true;
+  if (G.enemy.hp <= 0) {
+    G.over = true; G.wins++;
+    sfx.win();
+    if (G.battle >= FOES.length - 1) { showEnd(true); }
+    else showReward();
+    return true;
+  }
+  if (G.playerHp <= 0) {
+    G.over = true; sfx.lose(); showEnd(false);
+    return true;
+  }
+  return false;
+}
+
+function showReward() {
+  healPlayer(6);
+  document.getElementById('reward-title').textContent =
+    `Battle ${G.battle + 1} Won — ${FOES[G.battle].name} Dispersed!`;
+  const choices = shuffle(REWARD_POOL.slice()).slice(0, 3);
+  const wrap = document.getElementById('reward-cards');
+  wrap.innerHTML = '';
+  choices.forEach(id => {
+    const el = cardElement(id, -1);
+    el.onclick = () => {
+      G.deck.push(id);
+      log(`🃏 ${CARDS[id].name} joins your deck (${G.deck.length} cards).`);
+      G.battle++; startBattle();
+    };
+    wrap.appendChild(el);
+  });
+  show('reward');
+}
+function showEnd(won) {
+  document.getElementById('end-face').textContent = won ? '🌅🗼' : '🌫️💔';
+  document.getElementById('end-title').textContent = won ? 'THE LIGHT HOLDS!' : 'THE FOG TAKES THE LIGHT…';
+  document.getElementById('end-text').innerHTML = won
+    ? `You shattered the Heart of the Fog and dawn breaks over the harbor. ` +
+      `Battles won: <b>${G.wins}/5</b> · Turns: <b>${G.turns}</b> · Cards played: <b>${G.cardsPlayed}</b> · ` +
+      `Resonances chained: <b>${G.resonances}</b> · Health left: <b>${Math.max(0, G.playerHp)}/${G.playerMax}</b>.`
+    : `${FOES[G.battle].name} overwhelmed the lighthouse in battle ${G.battle + 1} of 5. ` +
+      `Battles won: <b>${G.wins}</b> · Turns survived: <b>${G.turns}</b> · Resonances chained: <b>${G.resonances}</b>. ` +
+      `Tip: bank energy for a 3-card resonance chain, and never leave a lane open against a big intent.`;
+  show('end');
+}
+
+// ---------- rendering ----------
+const $ = id => document.getElementById(id);
+function show(name) {
+  ['title', 'battle', 'reward', 'end'].forEach(s =>
+    $('screen-' + s).classList.toggle('hidden', s !== name));
+}
+function log(html) {
+  const el = $('log');
+  if (!el) return;
+  el.innerHTML += `<div>${html}</div>`;
+  el.scrollTop = el.scrollHeight;
+}
+function heroHtml(face, name, hp, max, ally, extra) {
+  const pct = Math.max(0, Math.min(100, (hp / max) * 100));
+  return `<div class="face">${face}</div><div class="name">${name}</div>
+    <div class="hpbar"><div class="hpfill ${ally ? 'ally' : ''}" style="width:${pct}%"></div>
+    <div class="hptext">❤ ${Math.max(0, hp)} / ${max}</div></div>
+    <div class="stat">${extra}</div>`;
+}
+function unitHtml(u, foe) {
+  if (!u) return foe ? 'open water —<br>damage goes through!' : 'empty lane';
+  return `<div class="unit ${foe ? 'foe' : 'ally'}">
+    <div class="uface">${u.face}</div><div class="uname">${u.name}</div>
+    <div class="ustats">⚔ <b>${u.atk}</b> &nbsp; ❤ <b>${Math.max(0, u.hp)}</b>/${u.max}</div></div>`;
+}
+function cardElement(id, handIdx) {
+  const c = CARDS[id];
+  const el = document.createElement('div');
+  el.className = 'card ' + c.type;
+  const mult = G && handIdx >= 0 ? resonanceMult(c.type) : 1;
+  if (handIdx >= 0 && c.cost > G.energy) el.classList.add('unaffordable');
+  if (handIdx >= 0 && handIdx === G.selected) el.classList.add('selected');
+  el.innerHTML = `<div class="cost">${c.cost}</div>
+    <div class="cface">${c.face}</div>
+    <div class="cname">${c.name}</div>
+    <div class="ctype">${TYPES[c.type]}</div>
+    <div class="ctext">${c.text}</div>` +
+    (mult > 1 ? `<div class="resonate">✨ RESONANCE ×${mult} ready!</div>` : '');
+  return el;
+}
+function render() {
+  if (!G || !G.enemy) return;
+  $('battle-name').textContent =
+    `⚔ Battle ${G.battle + 1} of 5 — ${G.enemy.name}${G.enemy.boss ? ' (BOSS)' : ''}`;
+  $('deck-info').textContent =
+    `🂠 Deck ${G.drawPile.length} · Discard ${G.discard.length} · Cards in deck ${G.deck.length}`;
+  $('enemy-hero').innerHTML = heroHtml(G.enemy.face, G.enemy.name, G.enemy.hp, G.enemy.max, false,
+    `Intent: strike <b>${G.intent}</b> 🌫`);
+  $('player-hero').innerHTML = heroHtml('🗼', 'You, the Keeper', G.playerHp, G.playerMax, true,
+    `🛡 Block <b>${G.block}</b>${G.beacon ? ` · 🔆 <b>${G.beacon}</b>/turn` : ''}`);
+  const lanes = $('lanes');
+  lanes.innerHTML = '';
+  const selCard = G.selected >= 0 ? CARDS[G.hand[G.selected]] : null;
+  for (let l = 0; l < 3; l++) {
+    const div = document.createElement('div');
+    div.className = 'lane' + (selCard && needsLane(selCard) ? ' targetable' : '');
+    div.innerHTML = `<h3>${LANE_NAMES[l]} <span class="kbd">${'QWE'[l]}</span></h3>
+      <div class="slot">${unitHtml(G.foeUnits[l], true)}</div>
+      <div style="text-align:center;color:#9fc6e2">⚔ vs ⚔</div>
+      <div class="slot">${unitHtml(G.myUnits[l], false)}</div>`;
+    div.onclick = () => { if (G.selected >= 0) playCard(G.selected, l); };
+    lanes.appendChild(div);
+  }
+  const hand = $('hand');
+  hand.innerHTML = '';
+  G.hand.forEach((id, i) => {
+    const el = cardElement(id, i);
+    el.title = `Key ${i + 1}`;
+    el.onclick = () => {
+      const c = CARDS[id];
+      if (c.cost > G.energy) { log('🌊 Not enough tide energy for that card.'); return; }
+      if (needsLane(c)) { G.selected = (G.selected === i ? -1 : i); render(); }
+      else playCard(i, null);
+    };
+    hand.appendChild(el);
+  });
+  if (!G.hand.length) hand.innerHTML = '<div style="color:#9fc6e2;font-style:italic;padding-top:70px">No cards in hand — end your turn to draw.</div>';
+  $('energy').innerHTML = `🌊 Tide energy <b>${G.energy}</b>`;
+  $('btn-end').disabled = G.busy || G.over;
+  $('hint').textContent = selCard
+    ? `👉 Now click a glowing lane to play ${selCard.face} ${selCard.name} (or press Q / W / E).`
+    : 'Click a card to play it. Chain same-type cards for ✨ Resonance!';
+}
+
+// ---------- input ----------
+$('btn-start').onclick = () => { sfx.play(); newRun(); };
+$('btn-again').onclick = () => newRun();
+$('btn-restart').onclick = () => newRun();
+$('btn-end').onclick = endTurn;
+$('btn-skip').onclick = () => { healPlayer(4); G.battle++; startBattle(); };
+$('btn-sound').onclick = e => {
+  soundOn = !soundOn;
+  e.target.textContent = soundOn ? '🔊 Sound on' : '🔇 Sound off';
+};
+document.addEventListener('keydown', e => {
+  const battleVisible = !$('screen-battle').classList.contains('hidden');
+  if (!battleVisible) {
+    if (e.key === 'Enter') newRun();
+    return;
+  }
+  if (e.key >= '1' && e.key <= '8') {
+    const i = Number(e.key) - 1;
+    if (G.hand[i]) {
+      const c = CARDS[G.hand[i]];
+      if (needsLane(c)) { G.selected = i; render(); } else playCard(i, null);
+    }
+  } else if ('qweQWE'.includes(e.key) && G.selected >= 0) {
+    playCard(G.selected, 'qwe'.indexOf(e.key.toLowerCase()));
+  } else if (e.key === ' ') {
+    e.preventDefault(); endTurn();
+  }
+});
+
+// ---------- screenshot staging (?shot=start|play|boss|end) ----------
+(function stageShot() {
+  const shot = params.get('shot');
+  if (!shot) return;
+  if (shot === 'start') { show('title'); return; }
+  newRun();
+  if (shot === 'play') {
+    // a lively mid-battle: units out, resonance ready, one card selected
+    G.myUnits[0] = { name: 'Storm Gull', face: '🕊️', atk: 3, hp: 2, max: 2 };
+    G.myUnits[2] = { name: 'Lantern Crab', face: '🦀', atk: 1, hp: 4, max: 5 };
+    G.hand = ['harpoon', 'gull', 'wave', 'oil', 'seawall'];
+    G.playedThisTurn = { attack: 1 };
+    G.selected = 0; G.energy = 4;
+    log('<span class="gold">✨ Resonance is ready — your next Attack card is 50% stronger!</span>');
+    render();
+  } else if (shot === 'boss') {
+    G.battle = 4; G.deck = STARTER_DECK.concat(['cannon', 'beacon', 'whale', 'storm']);
+    G.playerHp = 24; startBattle();
+    G.myUnits[0] = { name: 'Fog Cannon', face: '💣', atk: 5, hp: 4, max: 4 };
+    G.myUnits[1] = { name: 'Old Whale', face: '🐋', atk: 4, hp: 8, max: 8 };
+    G.myUnits[2] = { name: 'Assistant Keeper', face: '🧑‍✈️', atk: 2, hp: 4, max: 4, aura: 'heal1' };
+    G.hand = ['storm', 'harpoon', 'current', 'mirror', 'flare'];
+    G.beacon = 2; G.block = 4; G.energy = 5;
+    log('<span class="bad">🖤 The HEART OF THE FOG pulses in the mist — hold the light!</span>');
+    render();
+  } else if (shot === 'end') {
+    G.wins = 5; G.turns = 23; G.cardsPlayed = 41; G.resonances = 9; G.playerHp = 17;
+    showEnd(true);
+  }
+})();
+</script>
+</body>
+</html>
